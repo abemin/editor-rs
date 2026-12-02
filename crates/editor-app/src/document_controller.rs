@@ -188,6 +188,8 @@ pub fn replace_document(tab: &Rc<Tab>, fresh: EditorDoc) {
     crate::find_panel::cancel(tab);
     *tab.doc.borrow_mut() = fresh;
     tab.epoch.set(tab.epoch.get() + 1);
+    tab.marks.borrow_mut().clear();
+    *tab.find_scope.borrow_mut() = None;
     *tab.search_cache.borrow_mut() = None;
     tab.folds.borrow_mut().clear();
     crate::rows::invalidate(tab);

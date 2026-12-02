@@ -13,6 +13,9 @@ pub fn expand_replacement(
     found: &Range<usize>,
     template: &str,
 ) -> String {
+    if query.is_extended() {
+        return crate::query::unescape_extended(template);
+    }
     if !query.is_regex() {
         return template.to_string();
     }

@@ -3,12 +3,59 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SearchOptions {
     pub regex: bool,
     pub ignore_case: bool,
     pub whole_word: bool,
     pub wrap: bool,
+    /// Literal search where `\n`, `\r`, `\t`, `\0`, `\xNN` and `\\` stand for characters.
+    pub extended: bool,
+    /// In regular expressions, `.` also matches line breaks.
+    pub dot_matches_newline: bool,
+}
+
+/// Turns Extended-mode escapes into the characters they stand for.
+/// Anything else, including an unknown escape, is kept as typed.
+pub fn unescape_extended(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('0') => out.push('\0'),
+            Some('\\') => out.push('\\'),
+            Some('x') => {
+                let mut probe = chars.clone();
+                probe.next();
+                let hex: String = probe.by_ref().take(2).collect();
+                match u8::from_str_radix(&hex, 16) {
+                    Ok(byte) if hex.len() == 2 => {
+                        out.push(char::from(byte));
+                        chars = probe;
+                        continue;
+                    }
+                    _ => {
+                        out.push('\\');
+                        continue;
+                    }
+                }
+            }
+            _ => {
+                out.push('\\');
+                continue;
+            }
+        }
+        chars.next();
+    }
+    out
 }
 
 /// Shown next to the find field.
@@ -25,6 +72,7 @@ enum Engine {
 pub struct Query {
     engine: Engine,
     is_regex: bool,
+    is_extended: bool,
     names: HashMap<String, usize>,
 }
 
@@ -40,6 +88,8 @@ impl Query {
         }
         let body = if options.regex {
             pattern.to_string()
+        } else if options.extended {
+            regex::escape(&unescape_extended(pattern))
         } else {
             regex::escape(pattern)
         };
@@ -50,16 +100,18 @@ impl Query {
         };
         let fast = regex::RegexBuilder::new(&body)
             .case_insensitive(options.ignore_case)
+            .dot_matches_new_line(options.regex && options.dot_matches_newline)
             .multi_line(true)
             .crlf(true)
             .build();
         let engine = match fast {
             Ok(fast) => Engine::Fast(fast),
             Err(first_error) => {
+                let dot = if options.dot_matches_newline { "s" } else { "" };
                 let flags = if options.ignore_case {
-                    "(?imR)"
+                    format!("(?im{dot}R)")
                 } else {
-                    "(?mR)"
+                    format!("(?m{dot}R)")
                 };
                 let backtracking =
                     fancy_regex::Regex::new(&format!("{flags}{body}")).map_err(|_| {
@@ -77,12 +129,17 @@ impl Query {
         Ok(Query {
             engine,
             is_regex: options.regex,
+            is_extended: !options.regex && options.extended,
             names,
         })
     }
 
     pub(crate) fn is_regex(&self) -> bool {
         self.is_regex
+    }
+
+    pub(crate) fn is_extended(&self) -> bool {
+        self.is_extended
     }
 
     pub(crate) fn group_index(&self, name: &str) -> Option<usize> {

@@ -242,7 +242,37 @@ fn query(mtm: MainThreadMarker, what: &str, step: &Value) -> Result<Value, Strin
                     .map(|s| s.to_string())
             )
         }
-        "find_status" => json!(crate::find_panel::status_text(&*current(mtm)?)),
+        "find_status" => json!(crate::find_window::status_text()),
+        "find_window_visible" => json!(crate::find_window::is_visible()),
+        "find_window_tab" => json!(crate::find_window::current_tab_title()),
+        "find_window_alpha" => json!(crate::find_window::alpha()),
+        "find_fields" => json!(crate::find_window::fields().map(|(a, b)| vec![a, b])),
+        "find_history" => json!(crate::find_panel::state().pattern_history),
+        "find_option" => {
+            let s = crate::find_panel::state();
+            json!(match step["name"].as_str().unwrap_or_default() {
+                "ignore_case" => s.options.ignore_case,
+                "regex" => s.options.regex,
+                "extended" => s.options.extended,
+                "whole_word" => s.options.whole_word,
+                "wrap" => s.options.wrap,
+                "backward" => s.backward,
+                other => return Err(format!("unknown find option {other}")),
+            })
+        }
+        "find_results" => json!(crate::results::lines()),
+        "find_marks" => json!(
+            current(mtm)?
+                .marks
+                .borrow()
+                .iter()
+                .map(|r| [r.start, r.end])
+                .collect::<Vec<_>>()
+        ),
+        "selection_range" => {
+            let s = current(mtm)?.doc.borrow().doc.selections().primary();
+            json!([s.min(), s.max()])
+        }
         "search_running" => json!(crate::find_panel::is_running(&*current(mtm)?)),
         "tab_texts" => json!(
             crate::app::tabs()
@@ -696,22 +726,28 @@ fn run_step(mtm: MainThreadMarker, step: &Value) -> Result<f64, String> {
             ));
             data.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true);
         }
-        "find" => {
-            let tab = current(mtm)?;
-            let flag = |name: &str| step.get(name).and_then(Value::as_bool);
-            crate::find_panel::set_fields(
-                &tab,
-                step["pattern"].as_str().unwrap_or_default(),
-                step["replace"].as_str(),
-                [
-                    flag("regex"),
-                    flag("ignore_case"),
-                    flag("whole_word"),
-                    flag("wrap"),
-                    flag("in_selection"),
-                ],
-            );
+        "find" => crate::find_window::set_from_script(step),
+        "find_tab" => {
+            let name = step["name"].as_str().unwrap_or_default();
+            let tab = crate::find_panel::FindTab::ALL
+                .into_iter()
+                .find(|t| t.title() == name)
+                .ok_or(format!("unknown find tab {name}"))?;
+            crate::find_window::show(mtm, tab);
         }
+        "render_find_window" => {
+            let path = args().artifacts.ok_or("no artifacts")?.join(format!(
+                "{}.png",
+                step["name"].as_str().unwrap_or("find_window")
+            ));
+            if !crate::find_window::render_png(&path) {
+                return Err("could not draw the Find window".into());
+            }
+        }
+        "find_window_focus" => {
+            crate::find_window::focus_changed(step["key"].as_bool().unwrap_or(true))
+        }
+        "open_result" => crate::results::open(mtm, step["index"].as_u64().unwrap_or(0) as usize),
         "find_button" => {
             let tab = current(mtm)?;
             let title = step["button"].as_str().unwrap_or_default();

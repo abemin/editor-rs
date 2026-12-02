@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "set ip 1\nfoo\nset ip 2\n"
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "find",
+      "pattern": "set ip"
+    },
+    {
+      "type": "find_button",
+      "button": "Find All in Current Document"
+    },
+    {
+      "type": "assert",
+      "what": "find_results",
+      "equals": [
+        "Untitled (2 hits)",
+        "  Line 1: set ip 1",
+        "  Line 3: set ip 2"
+      ]
+    },
+    {
+      "type": "assert",
+      "what": "selection_count",
+      "equals": 2
+    },
+    {
+      "type": "open_result",
+      "index": 2
+    },
+    {
+      "type": "assert",
+      "what": "caret_line",
+      "equals": 2
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

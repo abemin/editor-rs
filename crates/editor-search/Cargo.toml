@@ -10,6 +10,7 @@ editor-core.workspace = true
 ropey.workspace = true
 regex.workspace = true
 fancy-regex.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

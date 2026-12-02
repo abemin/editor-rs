@@ -87,6 +87,14 @@ pub fn after_change(tab: &Rc<Tab>, text_changed: bool) {
             edits.len() <= doc.doc.selections().ranges().len()
                 && edits.iter().all(|e| !e.text.contains(['\n', '\r']))
         };
+        if text_changed {
+            let mut marks = tab.marks.borrow_mut();
+            if !marks.is_empty() {
+                for batch in doc.doc.pending_changes() {
+                    editor_core::marks::shift_marks(&mut marks, batch);
+                }
+            }
+        }
         if text_changed && !simple_typing {
             doc.max_columns = crate::doc_model::longest_rope_line(doc.doc.buffer().rope());
         } else if text_changed {
@@ -241,7 +249,6 @@ pub fn command(tab: &Rc<Tab>, name: &str) -> bool {
                 .borrow_mut()
                 .doc
                 .set_selections(SelectionSet::single(primary));
-            crate::find_panel::hide(tab);
             after_change(tab, false);
             return true;
         }

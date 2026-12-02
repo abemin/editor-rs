@@ -63,6 +63,34 @@ fn store_bool(key: &str, value: bool) {
     }
 }
 
+const FIND_KEY: &str = "FindWindow";
+
+/// Remembers the Find window's settings and recent searches.
+pub fn save_find(state: &crate::find_panel::FindState) {
+    if testing() {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string(state) {
+        unsafe {
+            defaults().setObject_forKey(
+                Some(&NSString::from_str(&json)),
+                &NSString::from_str(FIND_KEY),
+            )
+        };
+    }
+}
+
+/// The Find window's settings from last time.
+pub fn saved_find() -> crate::find_panel::FindState {
+    if testing() {
+        return Default::default();
+    }
+    defaults()
+        .stringForKey(&NSString::from_str(FIND_KEY))
+        .and_then(|json| serde_json::from_str(&json.to_string()).ok())
+        .unwrap_or_default()
+}
+
 /// Whether new documents start with word wrap on.
 pub fn wrap_by_default() -> bool {
     !testing() && defaults().boolForKey(&NSString::from_str(WRAP_KEY))

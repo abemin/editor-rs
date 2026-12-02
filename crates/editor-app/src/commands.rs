@@ -32,13 +32,14 @@ pub fn perform(mtm: MainThreadMarker, action: MenuAction) {
     let Some(tab) = crate::window::current_tab(mtm) else {
         return;
     };
-    let fp = crate::find_panel::show;
+    use crate::find_panel::FindTab;
     match action {
-        MenuAction::Find => fp(mtm, &tab, false),
-        MenuAction::FindAndReplace => fp(mtm, &tab, true),
+        MenuAction::Find => crate::find_window::show(mtm, FindTab::Find),
+        MenuAction::FindAndReplace => crate::find_window::show(mtm, FindTab::Replace),
+        MenuAction::MarkMatches => crate::find_window::show(mtm, FindTab::Mark),
         MenuAction::FindNext => crate::find_panel::find_next_match(&tab, false),
         MenuAction::FindPrevious => crate::find_panel::find_next_match(&tab, true),
-        MenuAction::UseSelectionForFind => crate::find_panel::use_selection(mtm, &tab),
+        MenuAction::UseSelectionForFind => crate::find_panel::use_selection(&tab),
         MenuAction::FindAll => crate::find_panel::bulk_from_menu(&tab, "find_all"),
         MenuAction::ReplaceAll => crate::find_panel::bulk_from_menu(&tab, "replace_all"),
         MenuAction::CountMatches => crate::find_panel::bulk_from_menu(&tab, "count"),

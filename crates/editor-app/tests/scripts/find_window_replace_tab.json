@@ -1,0 +1,117 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "cat cat cat"
+    },
+    {
+      "type": "key",
+      "key": "up",
+      "mods": [
+        "cmd"
+      ]
+    },
+    {
+      "type": "menu",
+      "action": "FindAndReplace"
+    },
+    {
+      "type": "find",
+      "pattern": "cat",
+      "replace": "dog"
+    },
+    {
+      "type": "find_button",
+      "button": "Find Next"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        0,
+        3
+      ]
+    },
+    {
+      "type": "find_button",
+      "button": "Replace"
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "dog cat cat"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        4,
+        7
+      ]
+    },
+    {
+      "type": "find_button",
+      "button": "Replace All"
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "dog dog dog"
+    },
+    {
+      "type": "send",
+      "selector": "undo:"
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "dog cat cat"
+    },
+    {
+      "type": "find_button",
+      "button": "\u21c5"
+    },
+    {
+      "type": "assert",
+      "what": "find_fields",
+      "equals": [
+        "dog",
+        "cat"
+      ]
+    },
+    {
+      "type": "find",
+      "pattern": "\\s",
+      "replace": "\\n",
+      "extended": true,
+      "regex": false
+    },
+    {
+      "type": "find_button",
+      "button": "Replace All"
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "dog cat cat"
+    },
+    {
+      "type": "find",
+      "pattern": " ",
+      "replace": "\\n",
+      "extended": true
+    },
+    {
+      "type": "find_button",
+      "button": "Replace All"
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "dog\ncat\ncat"
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

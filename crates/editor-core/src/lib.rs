@@ -5,6 +5,7 @@ pub mod bookmarks;
 pub mod buffer;
 pub mod document;
 mod history;
+pub mod marks;
 pub mod selection;
 
 pub use buffer::{AppliedBatch, BatchMap, Buffer, Edit, EditBatch, EditError, map_offset};

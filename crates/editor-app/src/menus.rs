@@ -45,6 +45,7 @@ actions!(
     UnfoldAll,
     Find,
     FindAndReplace,
+    MarkMatches,
     FindNext,
     FindPrevious,
     UseSelectionForFind,
@@ -217,6 +218,7 @@ pub fn install(mtm: MainThreadMarker, target: &AnyObject) {
             vec![
                 Action("Find…", A::Find, "f", CMD),
                 Action("Find and Replace…", A::FindAndReplace, "f", CMD | OPT),
+                Action("Mark…", A::MarkMatches, "m", CMD | SHIFT),
                 Action("Find Next", A::FindNext, "g", CMD),
                 Action("Find Previous", A::FindPrevious, "g", CMD | SHIFT),
                 Action("Use Selection for Find", A::UseSelectionForFind, "e", CMD),

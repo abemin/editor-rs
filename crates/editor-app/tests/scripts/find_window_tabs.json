@@ -1,0 +1,88 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "alpha\n"
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "assert",
+      "what": "find_window_visible",
+      "equals": true
+    },
+    {
+      "type": "assert",
+      "what": "find_window_tab",
+      "equals": "Find"
+    },
+    {
+      "type": "menu",
+      "action": "FindAndReplace"
+    },
+    {
+      "type": "assert",
+      "what": "find_window_tab",
+      "equals": "Replace"
+    },
+    {
+      "type": "menu",
+      "action": "MarkMatches"
+    },
+    {
+      "type": "assert",
+      "what": "find_window_tab",
+      "equals": "Mark"
+    },
+    {
+      "type": "find_tab",
+      "name": "Find"
+    },
+    {
+      "type": "assert",
+      "what": "find_window_tab",
+      "equals": "Find"
+    },
+    {
+      "type": "find_button",
+      "button": "Close"
+    },
+    {
+      "type": "assert",
+      "what": "find_window_visible",
+      "equals": false
+    },
+    {
+      "type": "menu",
+      "action": "NewTab"
+    },
+    {
+      "type": "assert",
+      "what": "tab_count",
+      "equals": 2
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "menu",
+      "action": "NewTab"
+    },
+    {
+      "type": "assert",
+      "what": "tab_count",
+      "equals": 3
+    },
+    {
+      "type": "assert",
+      "what": "window_count",
+      "equals": 1
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "one two one two one"
+    },
+    {
+      "type": "key",
+      "key": "up",
+      "mods": [
+        "cmd"
+      ]
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "find",
+      "pattern": "one"
+    },
+    {
+      "type": "find_button",
+      "button": "Find Next"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        0,
+        3
+      ]
+    },
+    {
+      "type": "find_button",
+      "button": "Find Next"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        8,
+        11
+      ]
+    },
+    {
+      "type": "find_button",
+      "button": "Find Previous"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        0,
+        3
+      ]
+    },
+    {
+      "type": "find",
+      "pattern": "one",
+      "backward": true,
+      "wrap": true
+    },
+    {
+      "type": "find_button",
+      "button": "Find Next"
+    },
+    {
+      "type": "assert",
+      "what": "selection_range",
+      "equals": [
+        16,
+        19
+      ]
+    },
+    {
+      "type": "find",
+      "pattern": "zzz",
+      "backward": false
+    },
+    {
+      "type": "find_button",
+      "button": "Find Next"
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "No more matches"
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "needle one\n"
+    },
+    {
+      "type": "menu",
+      "action": "NewTab"
+    },
+    {
+      "type": "text",
+      "text": "hay\nneedle two\nneedle three\n"
+    },
+    {
+      "type": "menu",
+      "action": "FindAndReplace"
+    },
+    {
+      "type": "find",
+      "pattern": "needle",
+      "replace": "pin"
+    },
+    {
+      "type": "find_tab",
+      "name": "Find"
+    },
+    {
+      "type": "find_button",
+      "button": "Find All in All Opened Documents"
+    },
+    {
+      "type": "assert",
+      "what": "find_results",
+      "equals": [
+        "Untitled (1 hit)",
+        "  Line 1: needle one",
+        "Untitled (2 hits)",
+        "  Line 2: needle two",
+        "  Line 3: needle three"
+      ]
+    },
+    {
+      "type": "open_result",
+      "index": 1
+    },
+    {
+      "type": "assert",
+      "what": "text",
+      "equals": "needle one\n"
+    },
+    {
+      "type": "find_tab",
+      "name": "Replace"
+    },
+    {
+      "type": "find_button",
+      "button": "Replace All in All Opened Documents"
+    },
+    {
+      "type": "assert",
+      "what": "tab_texts",
+      "equals": [
+        "pin one\n",
+        "hay\npin two\npin three\n"
+      ]
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "3 replacements in 2 documents"
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

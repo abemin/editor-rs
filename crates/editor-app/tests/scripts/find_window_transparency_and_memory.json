@@ -1,0 +1,111 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "abc\n"
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "find",
+      "pattern": "b",
+      "ignore_case": true,
+      "transparency": "focus",
+      "opacity": 0.5
+    },
+    {
+      "type": "find_window_focus",
+      "key": false
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 0.5
+    },
+    {
+      "type": "find_window_focus",
+      "key": true
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 1.0
+    },
+    {
+      "type": "find",
+      "pattern": "b",
+      "transparency": "always",
+      "opacity": 0.5
+    },
+    {
+      "type": "find_window_focus",
+      "key": true
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 0.5
+    },
+    {
+      "type": "find",
+      "pattern": "b",
+      "transparency": "off"
+    },
+    {
+      "type": "find_window_focus",
+      "key": false
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 1.0
+    },
+    {
+      "type": "find_button",
+      "button": "Count"
+    },
+    {
+      "type": "find",
+      "pattern": "c"
+    },
+    {
+      "type": "find_button",
+      "button": "Count"
+    },
+    {
+      "type": "find_button",
+      "button": "Close"
+    },
+    {
+      "type": "menu",
+      "action": "FindAndReplace"
+    },
+    {
+      "type": "assert",
+      "what": "find_fields",
+      "equals": [
+        "c",
+        ""
+      ]
+    },
+    {
+      "type": "assert",
+      "what": "find_option",
+      "name": "ignore_case",
+      "equals": true
+    },
+    {
+      "type": "assert",
+      "what": "find_history",
+      "equals": [
+        "c",
+        "b"
+      ]
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

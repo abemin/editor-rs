@@ -31,7 +31,10 @@ pub struct Tab {
     pub appended: Cell<usize>,
     /// A private copy of a backup's protected sections exists.
     pub cloned: Cell<bool>,
-    pub find: RefCell<Option<crate::find_panel::FindBar>>,
+    /// The selection "In selection" searches inside, captured when it was chosen.
+    pub find_scope: RefCell<Option<std::ops::Range<usize>>>,
+    /// Text highlighted by Mark All. Moves with edits.
+    pub marks: RefCell<Vec<std::ops::Range<usize>>>,
     pub search_cancel: RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     pub highlight: RefCell<crate::highlight::Highlighting>,
     pub folds: RefCell<crate::folds::Folds>,

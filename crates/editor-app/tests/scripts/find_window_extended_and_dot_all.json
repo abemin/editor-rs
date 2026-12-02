@@ -1,0 +1,60 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "a\tb\na\nb"
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "find",
+      "pattern": "\\t",
+      "extended": true
+    },
+    {
+      "type": "find_button",
+      "button": "Count"
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "1 match"
+    },
+    {
+      "type": "find",
+      "pattern": "a.b",
+      "regex": true,
+      "extended": false,
+      "dot_all": true
+    },
+    {
+      "type": "find_button",
+      "button": "Count"
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "2 matches"
+    },
+    {
+      "type": "find",
+      "pattern": "a.b",
+      "regex": true,
+      "dot_all": false
+    },
+    {
+      "type": "find_button",
+      "button": "Count"
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "1 match"
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

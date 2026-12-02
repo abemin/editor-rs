@@ -1,0 +1,146 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "err one\nok\nerr two err\n"
+    },
+    {
+      "type": "menu",
+      "action": "MarkMatches"
+    },
+    {
+      "type": "find",
+      "pattern": "err",
+      "bookmark_line": true,
+      "purge": false
+    },
+    {
+      "type": "find_button",
+      "button": "Mark All"
+    },
+    {
+      "type": "assert",
+      "what": "find_marks",
+      "equals": [
+        [
+          0,
+          3
+        ],
+        [
+          11,
+          14
+        ],
+        [
+          19,
+          22
+        ]
+      ]
+    },
+    {
+      "type": "assert",
+      "what": "bookmarks",
+      "equals": [
+        0,
+        2
+      ]
+    },
+    {
+      "type": "assert",
+      "what": "find_status",
+      "contains": "3 matches"
+    },
+    {
+      "type": "find_button",
+      "button": "Copy Marked Text"
+    },
+    {
+      "type": "assert",
+      "what": "clipboard",
+      "equals": "err\nerr\nerr"
+    },
+    {
+      "type": "key",
+      "key": "up",
+      "mods": [
+        "cmd"
+      ]
+    },
+    {
+      "type": "text",
+      "text": ">> "
+    },
+    {
+      "type": "assert",
+      "what": "find_marks",
+      "equals": [
+        [
+          3,
+          6
+        ],
+        [
+          14,
+          17
+        ],
+        [
+          22,
+          25
+        ]
+      ]
+    },
+    {
+      "type": "find",
+      "pattern": "two",
+      "purge": true,
+      "bookmark_line": false
+    },
+    {
+      "type": "find_button",
+      "button": "Mark All"
+    },
+    {
+      "type": "assert",
+      "what": "find_marks",
+      "equals": [
+        [
+          18,
+          21
+        ]
+      ]
+    },
+    {
+      "type": "find",
+      "pattern": "one",
+      "purge": false
+    },
+    {
+      "type": "find_button",
+      "button": "Mark All"
+    },
+    {
+      "type": "assert",
+      "what": "find_marks",
+      "equals": [
+        [
+          7,
+          10
+        ],
+        [
+          18,
+          21
+        ]
+      ]
+    },
+    {
+      "type": "find_button",
+      "button": "Clear all marks"
+    },
+    {
+      "type": "assert",
+      "what": "find_marks",
+      "equals": []
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

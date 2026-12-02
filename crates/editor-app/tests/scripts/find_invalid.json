@@ -21,7 +21,7 @@
     },
     {
       "type": "find_button",
-      "button": "Next"
+      "button": "Find Next"
     },
     {
       "type": "assert",

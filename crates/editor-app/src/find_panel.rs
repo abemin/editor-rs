@@ -1,78 +1,141 @@
-//! The find and replace bar above the text.
+//! Find, replace and mark: the actions behind the Find window and the Search menu.
 //!
 //! Large documents are searched on a background thread so typing never waits.
 //! Results are applied only if the document has not changed since the search began.
 
-use crate::app::{Tab, tab_by_id, with_app};
+use crate::app::{Tab, tab_by_id, tabs, with_app};
 use editor_core::{Selection, SelectionSet};
 use editor_search::{
     Query, SearchOptions, SearchText, expand_replacement, find_all, find_next, replace_all,
 };
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn,
-    NSFont, NSTextField, NSView,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2::MainThreadMarker;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const BACKGROUND_CHARS: usize = 2_000_000;
-const ROW: f64 = 30.0;
+const HISTORY: usize = 20;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Transparency {
+    #[default]
+    Off,
+    OnLosingFocus,
+    Always,
+}
+
+/// Everything the Find window remembers.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct FindState {
     pub pattern: String,
     pub replace: String,
     pub options: SearchOptions,
     pub in_selection: bool,
+    pub backward: bool,
+    pub bookmark_line: bool,
+    pub purge: bool,
+    pub transparency: Transparency,
+    pub opacity: f64,
+    pub tab: FindTab,
+    pub pattern_history: Vec<String>,
+    pub replace_history: Vec<String>,
+}
+
+impl Default for FindState {
+    fn default() -> Self {
+        Self {
+            pattern: String::new(),
+            replace: String::new(),
+            options: SearchOptions::default(),
+            in_selection: false,
+            backward: false,
+            bookmark_line: true,
+            purge: false,
+            transparency: Transparency::Off,
+            opacity: 0.7,
+            tab: FindTab::Find,
+            pattern_history: Vec::new(),
+            replace_history: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FindTab {
+    #[default]
+    Find,
+    Replace,
+    Mark,
+}
+
+impl FindTab {
+    pub const ALL: [FindTab; 3] = [FindTab::Find, FindTab::Replace, FindTab::Mark];
+    pub fn title(self) -> &'static str {
+        match self {
+            FindTab::Find => "Find",
+            FindTab::Replace => "Replace",
+            FindTab::Mark => "Mark",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(isize)]
 pub enum Button {
-    Previous,
     Next,
-    FindAll,
+    Previous,
     Count,
-    BookmarkAll,
+    FindAll,
+    FindAllDocuments,
     Replace,
     ReplaceAll,
+    ReplaceAllDocuments,
+    MarkAll,
+    ClearMarks,
+    CopyMarked,
+    Swap,
+    BookmarkAll,
     Stop,
     Close,
-    Option,
 }
 
 impl Button {
-    const ALL: [Button; 10] = [
-        Button::Previous,
+    pub const ALL: [Button; 15] = [
         Button::Next,
-        Button::FindAll,
+        Button::Previous,
         Button::Count,
-        Button::BookmarkAll,
+        Button::FindAll,
+        Button::FindAllDocuments,
         Button::Replace,
         Button::ReplaceAll,
+        Button::ReplaceAllDocuments,
+        Button::MarkAll,
+        Button::ClearMarks,
+        Button::CopyMarked,
+        Button::Swap,
+        Button::BookmarkAll,
         Button::Stop,
         Button::Close,
-        Button::Option,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
-            Button::Previous => "Previous",
-            Button::Next => "Next",
-            Button::FindAll => "Find All",
+            Button::Next => "Find Next",
+            Button::Previous => "Find Previous",
             Button::Count => "Count",
-            Button::BookmarkAll => "Bookmark All",
+            Button::FindAll => "Find All in Current Document",
+            Button::FindAllDocuments => "Find All in All Opened Documents",
             Button::Replace => "Replace",
             Button::ReplaceAll => "Replace All",
+            Button::ReplaceAllDocuments => "Replace All in All Opened Documents",
+            Button::MarkAll => "Mark All",
+            Button::ClearMarks => "Clear all marks",
+            Button::CopyMarked => "Copy Marked Text",
+            Button::Swap => "⇅",
+            Button::BookmarkAll => "Bookmark All",
             Button::Stop => "Stop",
-            Button::Close => "Done",
-            Button::Option => "",
+            Button::Close => "Close",
         }
     }
 
@@ -81,328 +144,44 @@ impl Button {
     }
 }
 
-pub struct FindBar {
-    pub view: Retained<NSView>,
-    pub find: Retained<NSTextField>,
-    pub replace: Retained<NSTextField>,
-    replace_row: Vec<Retained<NSView>>,
-    pub regex: Retained<NSButton>,
-    pub ignore_case: Retained<NSButton>,
-    pub whole_word: Retained<NSButton>,
-    pub wrap: Retained<NSButton>,
-    pub in_selection: Retained<NSButton>,
-    pub status: Retained<NSTextField>,
-    _controller: Retained<FindController>,
-    pub replace_visible: bool,
-    pub scope: Option<Range<usize>>,
-}
-
-pub struct ControllerIvars {
-    tab_id: String,
-}
-
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "ERSFindController"]
-    #[ivars = ControllerIvars]
-    pub struct FindController;
-
-    unsafe impl NSObjectProtocol for FindController {}
-
-    impl FindController {
-        #[unsafe(method(findAction:))]
-        fn find_action(&self, sender: &NSButton) {
-            if let (Some(tab), Some(button)) = (tab_by_id(&self.ivars().tab_id), Button::ALL.get(sender.tag() as usize)) {
-                press(self.mtm(), &tab, *button);
-            }
-        }
-
-        #[unsafe(method(findFieldAction:))]
-        fn find_field_action(&self, _sender: &AnyObject) {
-            if let Some(tab) = tab_by_id(&self.ivars().tab_id) {
-                press(self.mtm(), &tab, Button::Next);
-            }
-        }
-    }
-);
-
-impl FindController {
-    fn new(mtm: MainThreadMarker, tab_id: &str) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(ControllerIvars {
-            tab_id: tab_id.to_string(),
-        });
-        unsafe { msg_send![super(this), init] }
-    }
-}
-
-fn button(mtm: MainThreadMarker, target: &FindController, kind: Button) -> Retained<NSButton> {
-    let b = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(kind.title()),
-            Some(target),
-            Some(sel!(findAction:)),
-            mtm,
-        )
-    };
-    b.setTag(kind as isize);
-    b.setControlSize(objc2_app_kit::NSControlSize::Small);
-    b.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-    b
-}
-
-fn checkbox(
-    mtm: MainThreadMarker,
-    target: &FindController,
-    title: &str,
-    on: bool,
-) -> Retained<NSButton> {
-    let b = unsafe {
-        NSButton::checkboxWithTitle_target_action(
-            &NSString::from_str(title),
-            Some(target),
-            Some(sel!(findAction:)),
-            mtm,
-        )
-    };
-    b.setTag(Button::Option as isize);
-    b.setState(if on {
-        NSControlStateValueOn
-    } else {
-        NSControlStateValueOff
-    });
-    b.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-    b
-}
-
-fn place(view: &NSView, x: f64, y: f64, width: f64) {
-    let height = view.fittingSize().height.max(22.0);
-    view.setFrame(NSRect::new(
-        NSPoint::new(x, y + (ROW - height) / 2.0),
-        NSSize::new(width, height),
-    ));
-}
-
-fn row_of_buttons(parent: &NSView, buttons: &[&NSButton], mut x: f64, y: f64) -> f64 {
-    for b in buttons {
-        let width = b.fittingSize().width.max(60.0);
-        place(b, x, y, width);
-        parent.addSubview(b);
-        x += width + 4.0;
-    }
-    x
-}
-
-fn build(mtm: MainThreadMarker, tab: &Tab, state: &FindState) -> FindBar {
-    let controller = FindController::new(mtm, &tab.id);
-    let view = NSView::initWithFrame(
-        NSView::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(900.0, ROW * 3.0)),
-    );
-    view.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-    );
-    let field = |placeholder: &str, value: &str| {
-        let f = NSTextField::textFieldWithString(&NSString::from_str(value), mtm);
-        f.setPlaceholderString(Some(&NSString::from_str(placeholder)));
-        f.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-            12.0,
-            unsafe { objc2_app_kit::NSFontWeightRegular },
-        )));
-        f
-    };
-    let find = field("Find", &state.pattern);
-    unsafe {
-        find.setTarget(Some(&controller));
-        find.setAction(Some(sel!(findFieldAction:)));
-    }
-    let replace = field("Replace", &state.replace);
-    let (top, middle, bottom) = (ROW * 2.0, ROW, 0.0);
-    place(&find, 10.0, top, 280.0);
-    view.addSubview(&find);
-    let mut buttons = Vec::new();
-    for kind in [
-        Button::Previous,
-        Button::Next,
-        Button::FindAll,
-        Button::Count,
-        Button::BookmarkAll,
-    ] {
-        buttons.push(button(mtm, &controller, kind));
-    }
-    row_of_buttons(
-        &view,
-        &buttons.iter().map(|b| &**b).collect::<Vec<_>>(),
-        300.0,
-        top,
-    );
-    place(&replace, 10.0, middle, 280.0);
-    view.addSubview(&replace);
-    let replace_buttons = [
-        button(mtm, &controller, Button::Replace),
-        button(mtm, &controller, Button::ReplaceAll),
-    ];
-    row_of_buttons(
-        &view,
-        &replace_buttons.iter().map(|b| &**b).collect::<Vec<_>>(),
-        300.0,
-        middle,
-    );
-    let options = &state.options;
-    let regex = checkbox(mtm, &controller, "Regular expression", options.regex);
-    let ignore_case = checkbox(mtm, &controller, "Ignore case", options.ignore_case);
-    let whole_word = checkbox(mtm, &controller, "Whole word", options.whole_word);
-    let wrap = checkbox(mtm, &controller, "Wrap around", options.wrap);
-    let in_selection = checkbox(mtm, &controller, "In selection", state.in_selection);
-    let mut x = 10.0;
-    for b in [&regex, &ignore_case, &whole_word, &wrap, &in_selection] {
-        let width = b.fittingSize().width;
-        place(b, x, bottom, width);
-        view.addSubview(b);
-        x += width + 12.0;
-    }
-    let stop = button(mtm, &controller, Button::Stop);
-    let close = button(mtm, &controller, Button::Close);
-    let x = row_of_buttons(&view, &[&stop, &close], x, bottom);
-    let status = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-    status.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-    status.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    place(&status, x + 8.0, bottom, 400.0);
-    status.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-    view.addSubview(&status);
-    let mut replace_row: Vec<Retained<NSView>> =
-        vec![Retained::into_super(Retained::into_super(replace.clone()))];
-    replace_row.extend(
-        replace_buttons
-            .iter()
-            .map(|b| Retained::into_super(Retained::into_super(b.clone()))),
-    );
-    FindBar {
-        view,
-        find,
-        replace,
-        replace_row,
-        regex,
-        ignore_case,
-        whole_word,
-        wrap,
-        in_selection,
-        status,
-        _controller: controller,
-        replace_visible: true,
-        scope: None,
-    }
-}
-
-fn bar_height() -> f64 {
-    ROW * 3.0 + 6.0
-}
-
-/// Lays out the find bar, scroll view and status bar inside the window.
-pub fn layout(tab: &Tab) {
-    let Some(container) = tab.window.contentView() else {
-        return;
-    };
-    let bounds = container.bounds();
-    let status_height = crate::window::STATUS_HEIGHT;
-    let bar_h = match tab.find.borrow().as_ref().filter(|b| !b.view.isHidden()) {
-        Some(bar) => {
-            let height = bar_height();
-            bar.view.setFrame(NSRect::new(
-                NSPoint::new(0.0, bounds.size.height - height),
-                NSSize::new(bounds.size.width, height),
-            ));
-            for v in &bar.replace_row {
-                v.setHidden(!bar.replace_visible);
-            }
-            height
-        }
-        None => 0.0,
-    };
-    tab.scroll.setFrame(NSRect::new(
-        NSPoint::new(0.0, status_height),
-        NSSize::new(
-            bounds.size.width,
-            bounds.size.height - status_height - bar_h,
-        ),
-    ));
-    crate::text_view::update_frames(tab);
-}
-
-fn state() -> FindState {
+pub fn state() -> FindState {
     with_app(|a| a.find.clone())
 }
 
-fn read_bar(tab: &Tab) -> FindState {
-    let mut state = state();
-    if let Some(bar) = tab.find.borrow().as_ref() {
-        let on = |b: &NSButton| b.state() == NSControlStateValueOn;
-        state.pattern = bar.find.stringValue().to_string();
-        state.replace = bar.replace.stringValue().to_string();
-        state.options = SearchOptions {
-            regex: on(&bar.regex),
-            ignore_case: on(&bar.ignore_case),
-            whole_word: on(&bar.whole_word),
-            wrap: on(&bar.wrap),
-        };
-        state.in_selection = on(&bar.in_selection);
+pub fn set_state(state: FindState) {
+    with_app(|a| a.find = state);
+}
+
+fn remember(list: &mut Vec<String>, value: &str) {
+    if value.is_empty() {
+        return;
     }
-    with_app(|a| a.find = state.clone());
+    list.retain(|v| v != value);
+    list.insert(0, value.to_string());
+    list.truncate(HISTORY);
+}
+
+/// The current settings, after the window's controls, with this search added to the history.
+fn begin(with_replace: bool) -> FindState {
+    crate::find_window::read_controls();
+    let mut state = state();
+    let pattern = state.pattern.clone();
+    remember(&mut state.pattern_history, &pattern);
+    if with_replace {
+        let replace = state.replace.clone();
+        remember(&mut state.replace_history, &replace);
+    }
+    set_state(state.clone());
+    crate::find_window::refresh_history();
+    crate::settings::save_find(&state);
     state
 }
 
-/// Shows the bar, with or without the replace row.
-pub fn show(mtm: MainThreadMarker, tab: &Rc<Tab>, replace: bool) {
-    if tab.find.borrow().is_none() {
-        let bar = build(mtm, tab, &state());
-        if let Some(container) = tab.window.contentView() {
-            container.addSubview(&bar.view);
-        }
-        *tab.find.borrow_mut() = Some(bar);
-    }
-    {
-        let selection = tab.doc.borrow().doc.selections().primary();
-        let mut find = tab.find.borrow_mut();
-        let bar = find.as_mut().expect("bar");
-        bar.view.setHidden(false);
-        bar.replace_visible = replace;
-        bar.scope = (!selection.is_caret()).then(|| selection.min()..selection.max());
-    }
-    layout(tab);
-    let field = tab.find.borrow().as_ref().map(|b| b.find.clone());
-    if let Some(field) = field {
-        tab.window.makeFirstResponder(Some(&field));
-    }
-}
-
-pub fn hide(tab: &Tab) {
-    cancel(tab);
-    let hidden = match tab.find.borrow().as_ref() {
-        Some(bar) if !bar.view.isHidden() => {
-            bar.view.setHidden(true);
-            true
-        }
-        _ => false,
-    };
-    if hidden {
-        layout(tab);
-        tab.window.makeFirstResponder(Some(&tab.view));
-    }
-}
-
-fn set_status(tab: &Tab, message: &str) {
-    match tab.find.borrow().as_ref().filter(|b| !b.view.isHidden()) {
-        Some(bar) => bar.status.setStringValue(&NSString::from_str(message)),
-        None => *tab.notice.borrow_mut() = Some(message.to_string()),
+pub fn set_status(tab: &Tab, message: &str) {
+    if !crate::find_window::set_status(message) {
+        *tab.notice.borrow_mut() = Some(message.to_string());
     }
     crate::status_bar::refresh(tab);
-}
-
-pub fn status_text(tab: &Tab) -> Option<String> {
-    tab.find
-        .borrow()
-        .as_ref()
-        .map(|b| b.status.stringValue().to_string())
 }
 
 fn compile(tab: &Tab, state: &FindState) -> Option<Query> {
@@ -432,12 +211,20 @@ fn snapshot(tab: &Tab) -> (Arc<SearchText>, (u64, u64)) {
     (text, revision)
 }
 
+/// Remembers the selection that "In selection" searches inside.
+pub fn capture_scope(tab: &Tab) {
+    let s = tab.doc.borrow().doc.selections().primary();
+    if !s.is_caret() {
+        *tab.find_scope.borrow_mut() = Some(s.min()..s.max());
+    }
+}
+
 fn scope(tab: &Tab, state: &FindState) -> Option<Range<usize>> {
     if !state.in_selection {
         return None;
     }
-    let bar_scope = tab.find.borrow().as_ref().and_then(|b| b.scope.clone());
-    bar_scope.or_else(|| {
+    let remembered = tab.find_scope.borrow().clone();
+    remembered.or_else(|| {
         let s = tab.doc.borrow().doc.selections().primary();
         (!s.is_caret()).then(|| s.min()..s.max())
     })
@@ -461,11 +248,13 @@ fn select(tab: &Rc<Tab>, ranges: &[Range<usize>]) {
     crate::input::after_change(tab, false);
 }
 
-pub fn find_next_match(tab: &Rc<Tab>, backward: bool) {
-    let state = read_bar(tab);
+/// Find Next goes in the window's direction; Find Previous the other way.
+pub fn find_next_match(tab: &Rc<Tab>, previous: bool) {
+    let state = begin(false);
     let Some(query) = compile(tab, &state) else {
         return;
     };
+    let backward = state.backward != previous;
     let (text, _) = snapshot(tab);
     let primary = tab.doc.borrow().doc.selections().primary();
     let from = if backward {
@@ -493,7 +282,7 @@ pub fn find_next_match(tab: &Rc<Tab>, backward: bool) {
 }
 
 fn replace_one(tab: &Rc<Tab>) {
-    let state = read_bar(tab);
+    let state = begin(true);
     let Some(query) = compile(tab, &state) else {
         return;
     };
@@ -524,6 +313,7 @@ enum Bulk {
     Count,
     ReplaceAll,
     BookmarkAll,
+    Mark,
 }
 
 enum Outcome {
@@ -549,6 +339,59 @@ fn work(
     }
 }
 
+fn plural(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+fn matches_for(count: usize, pattern: &str) -> String {
+    format!("{} for “{pattern}”.", plural(count, "match", "matches"))
+}
+
+/// Puts a document's matches in the Search Results window.
+fn results_group(tab: &Tab, matches: &[Range<usize>]) -> crate::results::Group {
+    let doc = tab.doc.borrow();
+    let rope = doc.doc.buffer().rope();
+    let mut hits = Vec::new();
+    let mut last_line = None;
+    for m in matches {
+        let line = rope.char_to_line(m.start.min(rope.len_chars()));
+        if last_line == Some(line) {
+            continue;
+        }
+        last_line = Some(line);
+        let start = rope.line_to_char(line);
+        let end = doc.doc.line_text_end(line);
+        let text: String = rope.slice(start..end).chars().take(300).collect();
+        hits.push(crate::results::Hit {
+            line,
+            range: m.clone(),
+            text: text.replace(editor_formats::fortiweb::PLACEHOLDER, "[protected]"),
+        });
+    }
+    crate::results::Group {
+        tab_id: tab.id.clone(),
+        title: doc.title(),
+        hits,
+    }
+}
+
+fn mark(tab: &Rc<Tab>, matches: &[Range<usize>], state: &FindState) {
+    {
+        let mut marks = tab.marks.borrow_mut();
+        if state.purge {
+            marks.clear();
+        }
+        marks.extend(matches.iter().cloned());
+        marks.sort_by_key(|r| (r.start, r.end));
+        marks.dedup();
+    }
+    if state.bookmark_line {
+        tab.doc.borrow_mut().doc.bookmark_lines_of(matches);
+        crate::session_driver::note_change(tab);
+    }
+    tab.view.setNeedsDisplay(true);
+}
+
 fn finish(tab: &Rc<Tab>, kind: Bulk, state: &FindState, revision: (u64, u64), outcome: Outcome) {
     *tab.search_cancel.borrow_mut() = None;
     if (tab.epoch.get(), tab.doc.borrow().doc.buffer().revision()) != revision {
@@ -556,16 +399,20 @@ fn finish(tab: &Rc<Tab>, kind: Bulk, state: &FindState, revision: (u64, u64), ou
         return;
     }
     match (kind, outcome) {
-        (Bulk::Count, Outcome::Matches(m)) => set_status(
-            tab,
-            &format!("{} matches for “{}”.", m.len(), state.pattern),
-        ),
+        (Bulk::Count, Outcome::Matches(m)) => {
+            set_status(tab, &matches_for(m.len(), &state.pattern))
+        }
         (Bulk::FindAll, Outcome::Matches(m)) => {
+            set_status(tab, &matches_for(m.len(), &state.pattern));
+            crate::results::show(&state.pattern, vec![results_group(tab, &m)]);
+            select(tab, &m);
+        }
+        (Bulk::Mark, Outcome::Matches(m)) => {
+            mark(tab, &m, state);
             set_status(
                 tab,
-                &format!("{} matches for “{}”.", m.len(), state.pattern),
+                &format!("Marked {}", matches_for(m.len(), &state.pattern)),
             );
-            select(tab, &m);
         }
         (Bulk::BookmarkAll, Outcome::Matches(m)) => {
             let lines = tab.doc.borrow_mut().doc.bookmark_lines_of(&m);
@@ -574,16 +421,18 @@ fn finish(tab: &Rc<Tab>, kind: Bulk, state: &FindState, revision: (u64, u64), ou
             set_status(
                 tab,
                 &format!(
-                    "Bookmarked {lines} lines ({} matches for “{}”).",
-                    m.len(),
-                    state.pattern
+                    "Bookmarked {lines} lines ({}).",
+                    matches_for(m.len(), &state.pattern).trim_end_matches('.')
                 ),
             );
         }
         (Bulk::ReplaceAll, Outcome::Replacements(batch)) => {
             let count = batch.0.len();
             if count > 0 && crate::input::edit(tab, |d| d.apply_batch(batch, "Replace All")) {
-                set_status(tab, &format!("{count} replacements made."));
+                set_status(
+                    tab,
+                    &format!("{} made.", plural(count, "replacement", "replacements")),
+                );
             } else if count == 0 {
                 set_status(tab, &format!("No matches for “{}”.", state.pattern));
             }
@@ -593,7 +442,7 @@ fn finish(tab: &Rc<Tab>, kind: Bulk, state: &FindState, revision: (u64, u64), ou
 }
 
 fn run(tab: &Rc<Tab>, kind: Bulk) {
-    let state = read_bar(tab);
+    let state = begin(kind == Bulk::ReplaceAll);
     let Some(query) = compile(tab, &state) else {
         return;
     };
@@ -635,6 +484,58 @@ fn text_len(tab: &Tab) -> usize {
     tab.doc.borrow().doc.buffer().rope().len_chars()
 }
 
+/// Find All or Replace All across every open document, front to back in tab order.
+/// "In selection" does not apply here, as in Notepad++.
+fn run_all_documents(front: &Rc<Tab>, replace: bool) {
+    let state = begin(replace);
+    let Some(query) = compile(front, &state) else {
+        return;
+    };
+    let mut groups = Vec::new();
+    let (mut total, mut documents) = (0usize, 0usize);
+    for tab in tabs() {
+        cancel(&tab);
+        let (text, _) = snapshot(&tab);
+        if replace {
+            let Ok(batch) =
+                replace_all(&query, &text, &state.replace, None, &AtomicBool::new(false))
+            else {
+                continue;
+            };
+            let count = batch.0.len();
+            if count > 0 && crate::input::edit(&tab, |d| d.apply_batch(batch, "Replace All")) {
+                total += count;
+                documents += 1;
+            }
+        } else if let Ok(m) = find_all(&query, &text, None, &AtomicBool::new(false))
+            && !m.is_empty()
+        {
+            total += m.len();
+            documents += 1;
+            groups.push(results_group(&tab, &m));
+        }
+    }
+    let in_documents = plural(documents, "document", "documents");
+    if replace {
+        set_status(
+            front,
+            &format!(
+                "{} in {in_documents}.",
+                plural(total, "replacement", "replacements")
+            ),
+        );
+    } else {
+        set_status(
+            front,
+            &format!(
+                "{} in {in_documents}.",
+                matches_for(total, &state.pattern).trim_end_matches('.')
+            ),
+        );
+        crate::results::show(&state.pattern, groups);
+    }
+}
+
 pub fn cancel(tab: &Tab) {
     if let Some(flag) = tab.search_cancel.borrow_mut().take() {
         flag.store(true, Ordering::Relaxed);
@@ -646,74 +547,70 @@ pub fn is_running(tab: &Tab) -> bool {
     tab.search_cancel.borrow().is_some()
 }
 
-/// Runs a find bar button.
+pub fn clear_marks(tab: &Tab) {
+    tab.marks.borrow_mut().clear();
+    tab.view.setNeedsDisplay(true);
+    set_status(tab, "Marks cleared.");
+}
+
+/// Copies every marked piece of text, one per line.
+pub fn copy_marked(tab: &Tab) {
+    let text = {
+        let doc = tab.doc.borrow();
+        let rope = doc.doc.buffer().rope();
+        tab.marks
+            .borrow()
+            .iter()
+            .filter(|r| r.end <= rope.len_chars())
+            .map(|r| rope.slice(r.clone()).to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    if text.is_empty() {
+        set_status(tab, "Nothing is marked.");
+        return;
+    }
+    crate::input::set_clipboard_text(&text);
+    let count = tab.marks.borrow().len();
+    set_status(
+        tab,
+        &format!("Copied {}.", plural(count, "marked piece", "marked pieces")),
+    );
+}
+
+/// Runs a Find window button on the front document.
 pub fn press(mtm: MainThreadMarker, tab: &Rc<Tab>, button: Button) {
     match button {
-        Button::Previous => find_next_match(tab, true),
         Button::Next => find_next_match(tab, false),
-        Button::FindAll => run(tab, Bulk::FindAll),
+        Button::Previous => find_next_match(tab, true),
         Button::Count => run(tab, Bulk::Count),
-        Button::BookmarkAll => run(tab, Bulk::BookmarkAll),
+        Button::FindAll => run(tab, Bulk::FindAll),
+        Button::FindAllDocuments => run_all_documents(tab, false),
         Button::Replace => replace_one(tab),
         Button::ReplaceAll => run(tab, Bulk::ReplaceAll),
+        Button::ReplaceAllDocuments => run_all_documents(tab, true),
+        Button::MarkAll => run(tab, Bulk::Mark),
+        Button::ClearMarks => clear_marks(tab),
+        Button::CopyMarked => copy_marked(tab),
+        Button::BookmarkAll => run(tab, Bulk::BookmarkAll),
+        Button::Swap => crate::find_window::swap_fields(),
         Button::Stop => cancel(tab),
-        Button::Close => hide(tab),
-        Button::Option => {
-            let selection = tab.doc.borrow().doc.selections().primary();
-            if let Some(bar) = tab.find.borrow_mut().as_mut() {
-                bar.scope = (!selection.is_caret())
-                    .then(|| selection.min()..selection.max())
-                    .or(bar.scope.clone());
-            }
-            read_bar(tab);
-        }
+        Button::Close => crate::find_window::close(mtm),
     }
-    let _ = mtm;
 }
 
 /// Puts the selected text into the find field as a literal search.
-pub fn use_selection(mtm: MainThreadMarker, tab: &Rc<Tab>) {
+pub fn use_selection(tab: &Rc<Tab>) {
     let text = tab.doc.borrow().doc.selected_text();
     if text.is_empty() {
         return;
     }
-    with_app(|a| {
-        a.find.pattern = text.clone();
-        a.find.options.regex = false;
-    });
-    if let Some(bar) = tab.find.borrow().as_ref() {
-        bar.find.setStringValue(&NSString::from_str(&text));
-        bar.regex.setState(NSControlStateValueOff);
-    }
-    let _ = mtm;
-}
-
-/// Sets bar fields from a script.
-pub fn set_fields(tab: &Tab, pattern: &str, replace: Option<&str>, flags: [Option<bool>; 5]) {
-    let find = tab.find.borrow();
-    let Some(bar) = find.as_ref() else { return };
-    bar.find.setStringValue(&NSString::from_str(pattern));
-    if let Some(replace) = replace {
-        bar.replace.setStringValue(&NSString::from_str(replace));
-    }
-    for (button, value) in [
-        &bar.regex,
-        &bar.ignore_case,
-        &bar.whole_word,
-        &bar.wrap,
-        &bar.in_selection,
-    ]
-    .into_iter()
-    .zip(flags)
-    {
-        if let Some(on) = value {
-            button.setState(if on {
-                NSControlStateValueOn
-            } else {
-                NSControlStateValueOff
-            });
-        }
-    }
+    let mut state = state();
+    state.pattern = text;
+    state.options.regex = false;
+    state.options.extended = false;
+    set_state(state);
+    crate::find_window::load_controls();
 }
 
 pub fn bulk_from_menu(tab: &Rc<Tab>, which: &str) {
@@ -725,8 +622,35 @@ pub fn bulk_from_menu(tab: &Rc<Tab>, which: &str) {
     }
 }
 
-impl Drop for FindBar {
-    fn drop(&mut self) {
-        self.view.removeFromSuperview();
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_keeps_the_newest_first_without_repeats() {
+        let mut list = vec!["b".to_string(), "a".to_string()];
+        remember(&mut list, "a");
+        remember(&mut list, "");
+        assert_eq!(list, vec!["a", "b"]);
+        for n in 0..30 {
+            remember(&mut list, &n.to_string());
+        }
+        assert_eq!(list.len(), HISTORY);
+        assert_eq!(list[0], "29");
+    }
+
+    #[test]
+    fn settings_round_trip_and_tolerate_missing_fields() {
+        let state = FindState {
+            pattern: "x".into(),
+            transparency: Transparency::Always,
+            tab: FindTab::Mark,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<FindState>(&json).unwrap(), state);
+        let old: FindState = serde_json::from_str(r#"{"pattern":"y"}"#).unwrap();
+        assert_eq!(old.pattern, "y");
+        assert!(old.bookmark_line);
     }
 }

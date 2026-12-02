@@ -8,7 +8,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSArray;
 
-type Rgb = (f64, f64, f64);
+pub type Rgb = (f64, f64, f64);
 
 pub struct Theme {
     pub background: Rgb,
@@ -22,6 +22,7 @@ pub struct Theme {
     pub locked_background: Rgb,
     pub issue: Rgb,
     pub find_match: Rgb,
+    pub mark: Rgb,
     roles: fn(Role) -> Option<Rgb>,
 }
 
@@ -107,6 +108,7 @@ pub static LIGHT: Theme = Theme {
     locked_background: (0.93, 0.93, 0.95),
     issue: (0.90, 0.30, 0.20),
     find_match: (1.0, 0.92, 0.45),
+    mark: (1.0, 0.76, 0.76),
     roles: light_roles,
 };
 
@@ -122,6 +124,7 @@ pub static DARK: Theme = Theme {
     locked_background: (0.20, 0.20, 0.23),
     issue: (1.0, 0.45, 0.35),
     find_match: (0.55, 0.45, 0.10),
+    mark: (0.55, 0.18, 0.22),
     roles: dark_roles,
 };
 

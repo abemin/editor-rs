@@ -594,6 +594,15 @@ fn draw_text(view: &TextView, tab: &Tab, dirty: NSRect) -> DrawStats {
                 theme.locked_background,
             );
         }
+        {
+            let marks = tab.marks.borrow();
+            if !marks.is_empty() {
+                let ranges: Vec<std::ops::Range<usize>> = marks.clone();
+                draw_ranges(
+                    &doc, &ranges, line, &display, &shown, theme.mark, &m, left, y,
+                );
+            }
+        }
         draw_selections(&doc, line, &display, &shown, theme, &m, left, y);
         if piece == 0 && issues.contains(&line) {
             let indent = display
@@ -683,27 +692,59 @@ fn draw_selections(
     left: f64,
     y: f64,
 ) {
-    let rope = doc.doc.buffer().rope();
-    let line_start = rope.line_to_char(line);
-    let line_end = doc.doc.line_text_end(line);
-    let last_piece = shown.end >= display.width();
-    for s in doc
+    let ranges: Vec<std::ops::Range<usize>> = doc
         .doc
         .selections()
         .ranges()
         .iter()
         .filter(|s| !s.is_caret())
-    {
-        if s.max() < line_start || s.min() > line_end {
-            continue;
+        .map(|s| s.min()..s.max())
+        .collect::<Vec<_>>();
+    let mut ranges = ranges;
+    ranges.sort_by_key(|r| r.start);
+    draw_ranges(
+        doc,
+        &ranges,
+        line,
+        display,
+        shown,
+        theme.selection,
+        m,
+        left,
+        y,
+    );
+}
+
+/// Fills the background behind character ranges on one line.
+#[allow(clippy::too_many_arguments)]
+fn draw_ranges(
+    doc: &crate::doc_model::EditorDoc,
+    ranges: &[std::ops::Range<usize>],
+    line: usize,
+    display: &DisplayLine,
+    shown: &std::ops::Range<usize>,
+    color: theme::Rgb,
+    m: &Metrics,
+    left: f64,
+    y: f64,
+) {
+    let rope = doc.doc.buffer().rope();
+    let line_start = rope.line_to_char(line);
+    let line_end = doc.doc.line_text_end(line);
+    let last_piece = shown.end >= display.width();
+    let first = ranges.partition_point(|r| r.end < line_start);
+    for s in &ranges[first..] {
+        if s.start > line_end {
+            break;
         }
+        let (min, max) = (s.start, s.end);
         let from = display
-            .column_of(s.min().max(line_start) - line_start)
+            .column_of(min.max(line_start) - line_start)
             .max(shown.start);
         let mut to = display
-            .column_of(s.max().min(line_end) - line_start)
+            .column_of(max.min(line_end) - line_start)
             .min(shown.end);
-        if s.max() > line_end && last_piece {
+        if max > line_end && last_piece {
             to += 1;
         }
         if to > from {
@@ -713,7 +754,7 @@ fn draw_selections(
                     NSPoint::new(x, y),
                     NSSize::new((to - from) as f64 * m.advance, m.line_height),
                 ),
-                theme.selection,
+                color,
             );
         }
     }

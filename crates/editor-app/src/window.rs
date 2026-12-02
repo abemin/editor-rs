@@ -92,7 +92,8 @@ pub fn open_tab_with_id(mtm: MainThreadMarker, doc: EditorDoc, id: Option<String
         journaled: Cell::new(false),
         appended: Cell::new(0),
         cloned: Cell::new(false),
-        find: RefCell::new(None),
+        find_scope: RefCell::new(None),
+        marks: RefCell::new(Vec::new()),
         search_cancel: RefCell::new(None),
         search_cache: RefCell::new(None),
         epoch: Cell::new(0),
@@ -108,6 +109,8 @@ pub fn open_tab_with_id(mtm: MainThreadMarker, doc: EditorDoc, id: Option<String
     let front = NSApplication::sharedApplication(mtm).keyWindow();
     with_app(|a| a.tabs.push(tab.clone()));
     update_frames(&tab);
+    // Only join a document window's tabs, never the Find or Search Results window.
+    let front = front.filter(|f| with_app(|a| a.tab_for_window(f)).is_some());
     match front {
         Some(front) if !std::ptr::eq(&*front, &*window) => {
             front.addTabbedWindow_ordered(&window, NSWindowOrderingMode::Above);
@@ -148,10 +151,18 @@ pub fn current_tab(mtm: MainThreadMarker) -> Option<Rc<Tab>> {
     {
         return Some(tab);
     }
-    crate::app::tabs()
+    // No key or main window (the app is in the background): use the
+    // selected tab of the front-most tab group.
+    let last = crate::app::tabs()
         .into_iter()
         .rev()
-        .find(|t| t.window.isVisible())
+        .find(|t| t.window.isVisible())?;
+    let selected = last
+        .window
+        .tabGroup()
+        .and_then(|g| g.selectedWindow())
+        .and_then(|w| with_app(|a| a.tab_for_window(&w)));
+    Some(selected.unwrap_or(last))
 }
 
 /// The front tab, for code that has no main-thread marker at hand.

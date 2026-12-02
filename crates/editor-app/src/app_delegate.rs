@@ -34,6 +34,7 @@ define_class!(
             with_app(|a| a.window_delegate = Some(crate::window_delegate::WindowDelegate::new(mtm)));
             let size = crate::settings::saved_font_size();
             with_app(|a| a.font_size = size);
+            crate::find_panel::set_state(crate::settings::saved_find());
             crate::menus::install(mtm, self);
             if let Some(script) = crate::app::args().test_script {
                 crate::test_mode::preload_answers(&script);

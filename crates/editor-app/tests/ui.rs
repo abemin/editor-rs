@@ -233,4 +233,12 @@ scripts!(
     paste_long_line_scrolls_to_end,
     restored_long_line_scrolls_to_end,
     return_at_end_of_long_line_shows_caret,
+    find_window_tabs,
+    find_window_find_next_and_backward,
+    find_window_extended_and_dot_all,
+    find_window_find_all_results,
+    find_window_all_documents,
+    find_window_replace_tab,
+    find_window_mark_tab,
+    find_window_transparency_and_memory,
 );

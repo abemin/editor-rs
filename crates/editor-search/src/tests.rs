@@ -167,3 +167,59 @@ fn empty_matches_do_not_loop() {
     assert_eq!(all("x*", &regex(), "ab").len(), 3);
     assert_eq!(all("^", &regex(), "a\nb").len(), 2);
 }
+
+fn extended() -> SearchOptions {
+    SearchOptions {
+        extended: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn extended_mode_turns_escapes_into_characters() {
+    assert_eq!(all("a\\nb", &extended(), "a\nb a\\nb"), vec![0..3]);
+    assert_eq!(all("\\t", &extended(), "x\ty"), vec![1..2]);
+    assert_eq!(all("\\x41\\0", &extended(), "zA\0"), vec![1..3]);
+    assert_eq!(all("\\\\", &extended(), "a\\b"), vec![1..2]);
+    assert_eq!(all("\\r\\n", &extended(), "a\r\nb"), vec![1..3]);
+}
+
+#[test]
+fn extended_mode_stays_literal_for_other_characters() {
+    assert_eq!(all("a.b\\q", &extended(), "axb\\q a.b\\q"), vec![6..11]);
+}
+
+#[test]
+fn extended_replacement_expands_escapes() {
+    let q = Query::compile(",", &extended()).unwrap();
+    let t = text("a,b");
+    let m = find_next(&q, &t, 0, false, false, None).unwrap();
+    assert_eq!(expand_replacement(&q, &t, &m, "\\n"), "\n");
+}
+
+#[test]
+fn plain_replacement_is_taken_literally() {
+    let q = Query::compile(",", &SearchOptions::default()).unwrap();
+    let t = text("a,b");
+    let m = find_next(&q, &t, 0, false, false, None).unwrap();
+    assert_eq!(expand_replacement(&q, &t, &m, "\\n$1"), "\\n$1");
+}
+
+#[test]
+fn dot_matches_newline_only_when_asked() {
+    assert_eq!(
+        all("a.b", &regex(), "a\nb"),
+        Vec::<std::ops::Range<usize>>::new()
+    );
+    let dot_all = SearchOptions {
+        regex: true,
+        dot_matches_newline: true,
+        ..Default::default()
+    };
+    assert_eq!(all("a.b", &dot_all, "a\nb"), vec![0..3]);
+    assert_eq!(
+        all("(?=a)a.b", &dot_all, "a\nb"),
+        vec![0..3],
+        "backtracking engine too"
+    );
+}

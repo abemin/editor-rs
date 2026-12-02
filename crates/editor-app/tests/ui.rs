@@ -234,6 +234,7 @@ scripts!(
     restored_long_line_scrolls_to_end,
     return_at_end_of_long_line_shows_caret,
     find_window_tabs,
+    find_window_focus_callback_during_show,
     find_window_find_next_and_backward,
     find_window_extended_and_dot_all,
     find_window_find_all_results,

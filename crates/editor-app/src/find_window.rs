@@ -40,16 +40,24 @@ struct Ui {
     always: Retained<NSButton>,
     opacity: Retained<NSSlider>,
     status: Retained<NSTextField>,
-    is_key: bool,
     _controller: Retained<FindWindowController>,
 }
 
 thread_local! {
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
+    static IS_KEY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Runs `f` with the window's controls. AppKit calls that can call back into
+/// this window (showing, hiding or focusing it) must happen outside `f`;
+/// if the controls are already in use this returns None instead of panicking,
+/// because a panic inside an AppKit callback aborts the app.
 fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    UI.with(|ui| ui.borrow_mut().as_mut().map(f))
+    UI.with(|ui| ui.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+fn panel() -> Option<Retained<NSPanel>> {
+    with_ui(|ui| ui.panel.clone())
 }
 
 /// Buttons in each tab's right-hand column, top to bottom.
@@ -430,7 +438,6 @@ fn build(mtm: MainThreadMarker) -> Ui {
         always,
         opacity,
         status,
-        is_key: false,
         _controller: controller,
     }
 }
@@ -572,16 +579,26 @@ fn apply_tab(tab: FindTab) {
 }
 
 fn apply_alpha() {
+    let busy = UI.with(|ui| ui.try_borrow_mut().is_err());
+    if busy {
+        // Called back from inside an AppKit call made while the controls
+        // were in use: finish on the next turn of the event loop.
+        dispatch2::DispatchQueue::main().exec_async(apply_alpha);
+        return;
+    }
     let s = state();
-    with_ui(|ui| {
-        ui.panel
-            .setAlphaValue(alpha_for(s.transparency, s.opacity, ui.is_key))
-    });
+    if let Some(panel) = panel() {
+        panel.setAlphaValue(alpha_for(
+            s.transparency,
+            s.opacity,
+            IS_KEY.with(|k| k.get()),
+        ));
+    }
 }
 
 /// Called when the window gains or loses focus.
 pub fn focus_changed(is_key: bool) {
-    with_ui(|ui| ui.is_key = is_key);
+    IS_KEY.with(|k| k.set(is_key));
     apply_alpha();
 }
 
@@ -609,17 +626,19 @@ pub fn show(mtm: MainThreadMarker, tab: FindTab) {
     s.tab = tab;
     set_state(s);
     apply_tab(tab);
-    with_ui(|ui| {
-        ui.panel.makeKeyAndOrderFront(None);
-        ui.panel.makeFirstResponder(Some(&ui.find));
-    });
+    if let Some((panel, field)) = with_ui(|ui| (ui.panel.clone(), ui.find.clone())) {
+        panel.makeKeyAndOrderFront(None);
+        panel.makeFirstResponder(Some(&field));
+    }
     apply_alpha();
 }
 
 pub fn close(_mtm: MainThreadMarker) {
     read_controls();
     crate::settings::save_find(&state());
-    with_ui(|ui| ui.panel.orderOut(None));
+    if let Some(panel) = panel() {
+        panel.orderOut(None);
+    }
 }
 
 pub fn is_visible() -> bool {
@@ -651,6 +670,12 @@ pub fn swap_fields() {
         ui.replace.setStringValue(&find);
     });
     read_controls();
+}
+
+/// For UI tests: delivers a focus change while the window's state is in use,
+/// the way AppKit does when the window becomes key during `show`.
+pub fn focus_change_during_use(is_key: bool) {
+    with_ui(|_| focus_changed(is_key));
 }
 
 /// For UI tests: draws the window's contents to a PNG file.

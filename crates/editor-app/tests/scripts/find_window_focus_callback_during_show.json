@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "type": "text",
+      "text": "abc\n"
+    },
+    {
+      "type": "menu",
+      "action": "Find"
+    },
+    {
+      "type": "find",
+      "pattern": "b",
+      "transparency": "focus",
+      "opacity": 0.5
+    },
+    {
+      "type": "find_window_focus_reentrant",
+      "key": false
+    },
+    {
+      "type": "wait",
+      "ms": 100
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 0.5
+    },
+    {
+      "type": "find_window_focus_reentrant",
+      "key": true
+    },
+    {
+      "type": "wait",
+      "ms": 100
+    },
+    {
+      "type": "assert",
+      "what": "find_window_alpha",
+      "equals": 1.0
+    },
+    {
+      "type": "quit"
+    }
+  ]
+}

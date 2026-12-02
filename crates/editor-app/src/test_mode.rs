@@ -744,6 +744,9 @@ fn run_step(mtm: MainThreadMarker, step: &Value) -> Result<f64, String> {
                 return Err("could not draw the Find window".into());
             }
         }
+        "find_window_focus_reentrant" => {
+            crate::find_window::focus_change_during_use(step["key"].as_bool().unwrap_or(true))
+        }
         "find_window_focus" => {
             crate::find_window::focus_changed(step["key"].as_bool().unwrap_or(true))
         }
